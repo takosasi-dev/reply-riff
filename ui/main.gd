@@ -50,6 +50,7 @@ var _dbg_n := 0
 
 
 func _ready() -> void:
+	Kit.warm_art()  # 立体の絵を最初に読む(曲の途中で読み込みの待ちを出さない)
 	stage = Control.new()
 	stage.size = Vector2(1280, 720)
 	add_child(stage)

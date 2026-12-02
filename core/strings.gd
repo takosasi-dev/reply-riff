@@ -3,7 +3,7 @@
 extends RefCounted
 
 const NAME := "ReplyRiff"
-const VERSION := "v0.3.1"
+const VERSION := "v0.4.0"
 const URL := "https://takosasi-dev.github.io/reply-riff/"
 
 # 鍵盤(§9.1。左から 0〜7)

@@ -36,9 +36,29 @@ const C_WARN := Color("FFB84D")
 
 const BPM_SEC := 0.6  # 1 拍(100 BPM)。タイトルの飾りの拍
 
+# 立体の絵(v0.4.0、tools/art/render.py)。絵が無ければ今までの図形で描く。main が最初に warm_art() で読み込む(曲の途中で読まない)
+const ART := ["key", "key-press", "record", "deep"]
+const SHADOW := Color(0.0, 0.0, 0.0, 0.5)  # 物が奥へ落とす影(右下)
+const SHADOW_OFF := Vector2(5, 7)
+const DEEP_ALPHA := 0.18  # 舞台の奥の壁の濃さ(手前と張り合わない)
+const DEEP_PERIOD := 64.0  # 奥の壁の煉瓦の縦の繰り返し(px)。縦に長い窓の上の余りに継ぎ目なく足す
+
 # 点滅を弱める(= 動きも減らす。画面設計書 §10)。main が設定から入れる
 static var calm := false
 static var _fonts := {}
+static var _art := {}
+
+
+static func art(name: String) -> Texture2D:
+	if not _art.has(name):
+		var p := "res://assets/art/%s.png" % name
+		_art[name] = load(p) if ResourceLoader.exists(p) else null
+	return _art[name]
+
+
+static func warm_art() -> void:
+	for n: String in ART:
+		art(n)
 
 
 static func font(weight: int = 400) -> Font:
@@ -148,6 +168,15 @@ class Disc extends Control:
 
 # レコード 1 枚(中心 c、半径 r、回り a)。題字・選んだ印・結果の合った回で使う。
 static func draw_record(ci: CanvasItem, c: Vector2, r: float, a: float, alpha: float = 1.0) -> void:
+	var tex := art("record")
+	if tex != null:  # 立体のレコード(絵は半径の 2.2 倍の幅)。回りは絵ごと回し、光の筋はコードが重ねる
+		var h := r * 1.1
+		ci.draw_texture_rect(tex, Rect2(c - Vector2(h, h) + SHADOW_OFF * clampf(r / 40.0, 0.4, 1.5), Vector2(h, h) * 2.0), false, Color(SHADOW, SHADOW.a * alpha))
+		ci.draw_set_transform(c, a, Vector2.ONE)
+		ci.draw_texture_rect(tex, Rect2(-h, -h, h * 2.0, h * 2.0), false, Color(1, 1, 1, alpha))
+		ci.draw_set_transform_matrix(Transform2D.IDENTITY)
+		ci.draw_arc(c, r * 0.8, a, a + 0.9, 12, Color(C_SPOT, 0.3 * alpha), maxf(1.5, r / 9.0), true)
+		return
 	ci.draw_circle(c, r, Color(C_FLOOR, alpha))
 	ci.draw_arc(c, r, 0, TAU, 40, Color(C_EDGE, alpha), 1.5, true)
 	for k in 3:
@@ -218,8 +247,9 @@ static func draw_bg(ci: CanvasItem, beat: float = 0.0, lively: float = 1.0, left
 		PackedColorArray([C_BG, C_BG, C_BG2, C_BG2]))
 	ci.draw_polygon(PackedVector2Array([Vector2(-2000, 640), Vector2(3280, 640), Vector2(3280, 2720), Vector2(-2000, 2720)]),
 		PackedColorArray([Color("24161E"), Color("24161E"), C_FLOOR, C_FLOOR]))
-	ci.draw_line(Vector2(-2000, 640), Vector2(3280, 640), Color(C_SPOT, 0.07), 2.0)
 	var t := 0.0 if calm else Time.get_ticks_msec() / 1000.0
+	_deep(ci, t if lively >= 0.7 else 0.0)
+	ci.draw_line(Vector2(-2000, 640), Vector2(3280, 640), Color(C_SPOT, 0.07), 2.0)
 	if lively < 0.7:
 		_dust(ci, t, lively)
 		return
@@ -246,6 +276,20 @@ static func draw_bg(ci: CanvasItem, beat: float = 0.0, lively: float = 1.0, left
 		ci.draw_circle(Vector2.ZERO, 260.0, Color(C_SPOT, 0.035 * lively))
 		ci.draw_set_transform_matrix(Transform2D.IDENTITY)
 	_dust(ci, t, lively)
+
+
+# 舞台の奥の壁(v0.4.0、絵がある時だけ): 煉瓦の壁とアンプ・ドラムを薄く。床の線(y 640)を絵の床に合わせ、横にだけゆっくり漂う
+# (t が 0 なら止まる。プレイでは背景を描き直さないので止まったまま)。上の余りには煉瓦の段を継ぎ目なく足す。
+static func _deep(ci: CanvasItem, t: float) -> void:
+	var tex := art("deep")
+	if tex == null:
+		return
+	var x := (1280.0 - tex.get_width()) / 2.0 + sin(t * 0.05) * (tex.get_width() - 1280.0) * 0.45
+	var c := Color(1, 1, 1, DEEP_ALPHA)
+	ci.draw_texture_rect(tex, Rect2(x, 0, tex.get_width(), tex.get_height()), false, c)
+	var band := DEEP_PERIOD * 9.0
+	for k in 3:
+		ci.draw_texture_rect_region(tex, Rect2(x, -band * (k + 1), tex.get_width(), band), Rect2(0, 0, tex.get_width(), band), c)
 
 
 # 埃(決まった並び。時間で上へ流れる)。
@@ -378,6 +422,22 @@ static func draw_key(ci: CanvasItem, k: int, r: Rect2, sink: float, fill: float,
 	var s := r.size.x / B.KEY_W
 	var lip := 7.0 * s * (1.0 - sink)
 	var rr := Rect2(r.position + Vector2(0, B.KEY_SINK_PX * s * sink), r.size)
+	var cap := art("key")
+	if cap != null:
+		# 立体の鍵(v0.4.0): 床へ落とす影は動かず、押すと鍵が沈んで影に近づく。押した光は青い鍵の絵を重ねる。手がかりは縁だけ
+		ci.draw_texture_rect(cap, Rect2(r.position + SHADOW_OFF * s, r.size), false, Color(SHADOW, SHADOW.a * alpha))
+		ci.draw_texture_rect(cap, rr, false, Color(1, 1, 1, alpha))
+		if fill > 0.0 and art("key-press") != null:
+			ci.draw_texture_rect(art("key-press"), rr, false, Color(1, 1, 1, alpha * fill))
+		if hint:
+			var hb := _shared_box()
+			hb.set_corner_radius_all(int(12 * s))
+			hb.draw_center = false
+			hb.border_color = Color(C_KEY_EDGE.lerp(C_HINT, glow), alpha)
+			hb.set_border_width_all(7)
+			ci.draw_style_box(hb, rr)
+		_key_text(ci, k, rr, s, fill, alpha)
+		return
 	var sb := _shared_box()  # 毎フレーム作らずに 1 つを使い回す(描く時に中身が写される)
 	sb.set_corner_radius_all(int(12 * s))
 	sb.bg_color = Color(C_KEY_FILL.lerp(C_PRESS, fill), alpha)
@@ -389,6 +449,10 @@ static func draw_key(ci: CanvasItem, k: int, r: Rect2, sink: float, fill: float,
 	ci.draw_style_box(sb, rr)
 	if fill < 0.5:
 		ci.draw_line(rr.position + Vector2(14 * s, 9 * s), rr.position + Vector2(rr.size.x - 14 * s, 9 * s), Color(C_SPOT, 0.10 * alpha), 2.0)
+	_key_text(ci, k, rr, s, fill, alpha)
+
+
+static func _key_text(ci: CanvasItem, k: int, rr: Rect2, s: float, fill: float, alpha: float) -> void:
 	var text_c := Color(C_TEXT.lerp(C_FLOOR, fill * 0.85), alpha)
 	ci.draw_string(font(800), Vector2(rr.position.x, rr.position.y + rr.size.y * 0.44), S.KEYS[k], HORIZONTAL_ALIGNMENT_CENTER, rr.size.x, int(38 * s), text_c)
 	ci.draw_string(font(500), Vector2(rr.position.x, rr.position.y + rr.size.y * 0.8), S.NOTE_NAMES[k], HORIZONTAL_ALIGNMENT_CENTER, rr.size.x, int(24 * s), text_c)
